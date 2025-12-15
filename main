@@ -1,0 +1,194 @@
+
+!pip install -U ultralytics opencv-python
+
+
+
+from ultralytics import YOLO
+import cv2
+import time
+
+print("[INFO] Starting Smart Traffic System with robust multi-road detection")
+
+# ===============================
+# LOAD YOLO MODEL
+# ===============================
+model = YOLO("yolov8s.pt")
+vehicle_classes = ["car", "truck", "bus", "motorcycle"]
+
+# ===============================
+# LOAD CAMERAS WITH SAFE HANDLING
+# ===============================
+def load_cam(path):
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        print(f"[WARNING] Cannot open video: {path}. This camera will be ignored.")
+        return None
+    print(f"[OK] Video loaded: {path}")
+    return cap
+
+cams = {
+    "A1": load_cam("A1.mp4"),
+    "A2": load_cam("A2.mp4"),
+    "B1": load_cam("B1.mp4"),
+    "B2": load_cam("B2.mp4")
+}
+
+# ===============================
+# VEHICLE COUNT FUNCTION
+# ===============================
+def count_vehicles(frame, cam_name=""):
+    if frame is None:
+        print(f"[WARN] Empty frame from {cam_name}")
+        return 0
+
+    results = model(
+        frame,
+        conf=0.15,
+        imgsz=960,
+        device="cpu",
+        verbose=False
+    )
+
+    vehicle_count = 0
+    raw_boxes = 0
+
+    for r in results:
+        if r.boxes is None:
+            continue
+
+        raw_boxes += len(r.boxes)
+        for box in r.boxes:
+            cls = int(box.cls[0])
+            label = model.names[cls]
+            if label in vehicle_classes:
+                vehicle_count += 1
+
+    print(f"[DETECT] {cam_name} | Raw boxes: {raw_boxes} | Vehicles: {vehicle_count}")
+    return vehicle_count
+
+
+def count_road(cam_names, road_name=""):
+    total = 0
+    active_cams = 0
+
+    for name in cam_names:
+        cam = cams.get(name)
+        if cam is None:
+            print(f"[SKIP] {road_name}-{name} camera missing, skipping")
+            continue
+
+        ret, frame = cam.read()
+        if not ret:
+            print(f"[END] {road_name}-{name} video ended or failed, closing this camera.")
+            cam.release()
+            cams[name] = None
+            continue
+
+        active_cams += 1
+        total += count_vehicles(frame, f"{road_name}-{name}")
+
+    if active_cams == 0:
+        print(f"[WARN] No active cameras left for {road_name}")
+        return None  # No data
+
+    return total
+
+# ===============================
+# TRAFFIC SIGNAL PARAMETERS
+# ===============================
+MIN_GREEN = 10
+MAX_GREEN = 60
+DEFAULT_GREEN = 30
+YELLOW_TIME = 5
+
+current_green = "A"
+phase = "GREEN"   # GREEN / YELLOW
+phase_start = time.time()
+green_duration = DEFAULT_GREEN
+
+roadA_next = 0
+roadB_next = 0
+
+print("[INFO] Starting main loop...")
+
+# ===============================
+# MAIN LOOP
+# ===============================
+while True:
+    now = time.time()
+    elapsed = now - phase_start
+
+    try:
+        # camera active onwards
+        roadA_next_count = count_road(["A1", "A2"], "ROAD-A")
+        roadB_next_count = count_road(["B1", "B2"], "ROAD-B")
+
+        roadA_next = roadA_next_count if roadA_next_count is not None else 0
+        roadB_next = roadB_next_count if roadB_next_count is not None else 0
+
+        if current_green == "A":
+            signalA, signalB = "GREEN", "RED"
+
+            if phase == "GREEN" and elapsed >= green_duration:
+                print("[STATE] Road A GREEN → YELLOW")
+                phase = "YELLOW"
+                phase_start = time.time()
+
+            elif phase == "YELLOW":
+                signalA = "YELLOW"
+
+                if elapsed >= YELLOW_TIME:
+                    #vehicles waiting on Road B to set next green time for Road B
+                    green_duration = min(MAX_GREEN, max(MIN_GREEN, 10 + roadB_next * 2))
+                    print(f"[STATE] Switching to Road B GREEN for {green_duration}s")
+                    current_green = "B"
+                    phase = "GREEN"
+                    phase_start = time.time()
+
+        else:  # current_green == "B"
+            signalA, signalB = "RED", "GREEN"
+
+            if phase == "GREEN" and elapsed >= green_duration:
+                print("[STATE] Road B GREEN → YELLOW")
+                phase = "YELLOW"
+                phase_start = time.time()
+
+            elif phase == "YELLOW":
+                signalB = "YELLOW"
+
+                if elapsed >= YELLOW_TIME:
+                    # Use vehicles waiting on Road A to set next green time for Road A
+                    green_duration = min(MAX_GREEN, max(MIN_GREEN, 10 + roadA_next * 2))
+                    print(f"[STATE] Switching to Road A GREEN for {green_duration}s")
+                    current_green = "A"
+                    phase = "GREEN"
+                    phase_start = time.time()
+
+    except Exception as e:
+        print("[ERROR] Exception caught:", e)
+        print("[FAIL-SAFE] Resetting timings and continuing.")
+        green_duration = DEFAULT_GREEN
+        phase = "GREEN"
+        phase_start = time.time()
+
+    # Calculate time left for current phase
+    time_left = int((green_duration if phase == "GREEN" else YELLOW_TIME) - elapsed)
+    if time_left < 0:
+        time_left = 0
+
+    # Print current system status
+    print(f"\n[STATUS]")
+    print(f"Road A Signal: {signalA} | Vehicles waiting on Road A: {roadA_next}")
+    print(f"Road B Signal: {signalB} | Vehicles waiting on Road B: {roadB_next}")
+    print(f"Phase: {phase} | Time left in phase: {time_left}s")
+    print(f"--> CURRENT GREEN ROAD: Road {current_green}")
+    print("-" * 50)
+
+
+    # If ALL cameras dead, break loop
+    if all(cam is None for cam in cams.values()):
+        print("All cameras ended or failed, stopping system.")
+        break
+
+    # Sleep
+    time.sleep(1)
