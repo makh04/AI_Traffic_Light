@@ -1,12 +1,12 @@
 from flask import Flask, Response, render_template_string, jsonify
 import cv2
 import numpy as np
-import backend  # This imports your exact code
+import traffic_data_generator  # This imports your exact code
 
 app = Flask(__name__)
 
 # Start your traffic generator thread
-backend.start_traffic_generator()
+traffic_data_generator.start_traffic_generator()
 
 # HTML Layout for the Dashboard
 HTML_TEMPLATE = """
@@ -63,7 +63,7 @@ def generate_stream(cam_name):
     """Grab frames and draw detections from the backend."""
     while True:
         # Access the camera from your backend.py dictionary
-        cap = backend.cams.get(cam_name)
+        cap = traffic_date_generator.cams.get(cam_name)
         if cap is None:
             continue
 
@@ -73,7 +73,7 @@ def generate_stream(cam_name):
             continue
 
         # DRAW VEHICLES: Get coordinates from your backend.traffic_status
-        status = backend.get_current_traffic_status()
+        status = traffic_data_generator.get_current_traffic_status()
         coords = status["vehicle_coordinates"].get(cam_name, [])
         
         for (cx, cy) in coords:
@@ -95,7 +95,7 @@ def index():
 
 @app.route('/traffic_info')
 def traffic_info():
-    return jsonify(backend.get_current_traffic_status())
+    return jsonify(traffic_data_generator.get_current_traffic_status())
 
 @app.route('/video_feed/<cam_id>')
 def video_feed(cam_id):
