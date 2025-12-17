@@ -5,6 +5,7 @@ import random
 import numpy as np
 from flask import Flask, Response, render_template_string, jsonify
 
+
 # ===============================
 # CONFIGURATION & SIMULATION LOGIC
 # ===============================
