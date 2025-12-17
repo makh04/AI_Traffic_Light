@@ -66,7 +66,7 @@ def detect_vehicles(frame, cam_name):
     return len(coords)
 
 # ===============================
-# COUNT VEHICLES ON ROAD
+# COUNT VEHICLES ON ROAD (Updated for Infinite Loop)
 # ===============================
 def count_road(cam_list):
     total = 0
@@ -74,11 +74,16 @@ def count_road(cam_list):
         cap = cams.get(cam_name)
         if cap is None:
             continue
+            
         ret, frame = cap.read()
+        
+        #Loop
         if not ret:
-            cap.release()
-            cams[cam_name] = None
-            continue
+            cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+            ret, frame = cap.read()
+            if not ret: 
+                continue
+
         total += detect_vehicles(frame, cam_name)
     return total
 
