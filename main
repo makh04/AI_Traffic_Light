@@ -1,8 +1,4 @@
 
-!pip install -U ultralytics opencv-python
-
-
-
 from ultralytics import YOLO
 import cv2
 import time
